@@ -48,7 +48,13 @@ const theme = createTheme({
     // 段落の最後の 1 文字だけが次の行に残る（「ありませ / ん」）のも避け、日本語は文節の切れ目で改行する（「一 / 致」「オンデマ / ンド」を避ける）
     // 固定の見出し（56px / 600px 以上は 64px）の下に、キーボードで移ったフォーカスが隠れないようにする。
     // html の scroll-padding にすると見出しの中のボタン自体まで「隠れている」扱いになり、フォーカスのたびに画面が跳ねるので、本文（main）の要素にだけ付ける
-    MuiCssBaseline: { styleOverrides: { 'main :is(a, button, input, textarea, select, [tabindex])': { scrollMarginTop: 56, '@media (min-width: 600px)': { scrollMarginTop: 64 } }, body: { overflowWrap: 'break-word', textWrap: 'pretty', wordBreak: 'auto-phrase' } } },
+    MuiCssBaseline: { styleOverrides: { 'main :is(a, button, input, textarea, select, [tabindex])': { scrollMarginTop: 56, '@media (min-width: 600px)': { scrollMarginTop: 64 } }, body: { overflowWrap: 'break-word', textWrap: 'pretty', wordBreak: 'auto-phrase' },
+        // OS で「視覚効果を減らす」を選んでいる人には、画面の動き（開閉・滑り・フェード）をほぼ止めて最終状態をすぐ見せる
+        '@media (prefers-reduced-motion: reduce)': {
+          '*, *::before, *::after': { animationDuration: '0.01ms !important', animationIterationCount: '1 !important', transitionDuration: '0.01ms !important', transitionDelay: '0ms !important', scrollBehavior: 'auto !important' },
+        },
+      },
+    },
   },
 })
 

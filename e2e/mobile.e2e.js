@@ -30,6 +30,20 @@ test.describe('スマホ幅', () => {
     test(`${hash} で横スクロールが出ない`, ({ page }) => expectNoHorizontalScroll(page, hash))
   }
 
+  // スマホ幅ではサービス・種類・上映時間の絞り込みを 1 つのシートにまとめる
+  test('絞り込みシートでサービスを選ぶと一覧が絞られ、「すべて」で戻る', async ({ page }) => {
+    await page.goto('./#/')
+    await expect(page.getByRole('button', { name: 'サービス別' })).toBeHidden()
+    await page.getByRole('button', { name: /^絞り込み/ }).click()
+    const sheet = page.getByRole('dialog', { name: '絞り込み' })
+    await sheet.getByRole('button', { name: /^U-NEXT/ }).click()
+    await sheet.getByRole('button', { name: /件を見る$/ }).click()
+    await expect(sheet).toBeHidden()
+    await expect(page.getByRole('button', { name: /^絞り込み 1$/ })).toBeVisible()
+    await page.getByRole('button', { name: /^すべて/ }).click()
+    await expect(page.getByRole('button', { name: /^絞り込み$/ })).toBeVisible()
+  })
+
   // 見出しは画面の上に固定している。見出しのボタンへフォーカスが戻っても（メニューを閉じたとき）ページが跳ねないこと
   test('スクロールした状態でメニューを開いて閉じても位置が変わらない', async ({ page, github }) => {
     for (let i = 0; i < 40; i += 1) github.file.records[`manual-${i}`] = record(`作品 ${i}`, todayLocal())
