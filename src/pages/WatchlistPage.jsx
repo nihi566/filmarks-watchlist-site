@@ -14,6 +14,8 @@ import List from '@mui/material/List'
 import ListItem from '@mui/material/ListItem'
 import ListItemButton from '@mui/material/ListItemButton'
 import Snackbar from '@mui/material/Snackbar'
+import Drawer from '@mui/material/Drawer'
+import { keyframes } from '@mui/material/styles'
 import Accordion from '@mui/material/Accordion'
 import AccordionSummary from '@mui/material/AccordionSummary'
 import AccordionDetails from '@mui/material/AccordionDetails'
@@ -52,6 +54,18 @@ import { rememberOpenGroup, rememberedOpenGroup } from '../scrollMemory.js'
 import { keepInPlace } from '../keepInPlace.js'
 
 const UNAVAILABLE = '未配信'
+// 一覧を開いたとき、先頭の行から順に少しずつ下から現れる（長いグループは先頭の数行だけ。動きを減らす設定では main.jsx が止める）
+const ROW_ENTER_COUNT = 12
+const ROW_ENTER_STEP_MS = 35
+const rowEnter = keyframes`
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+`
+// 表紙は灰色のタイルから、読み込めたらにじんで現れる
+const posterEnter = keyframes`
+  from { opacity: 0; filter: blur(6px); }
+  to { opacity: 1; filter: none; }
+`
 const SORTS = [
   { value: 'count', label: '作品数の多い順' },
   { value: 'name', label: 'サービス名順' },
@@ -144,14 +158,26 @@ function Thumbnail({ src }) {
       alt=""
       loading="lazy"
       onError={() => setFailed(true)}
-      sx={{ ...sx, objectFit: 'cover', bgcolor: 'grey.200' }}
+      sx={{ ...sx, objectFit: 'cover', bgcolor: 'grey.200', animation: `${posterEnter} 300ms ease-out both` }}
     />
+  )
+}
+
+// 絞り込みシートの 1 区分（見出しと、折り返して並ぶボタン）
+function SheetSection({ label, children }) {
+  return (
+    <Box component="section" sx={{ mb: 2 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 0.75 }}>
+        {label}
+      </Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>{children}</Box>
+    </Box>
   )
 }
 
 // 行本体は Filmarks へのリンク、右端の「観る」「見た」ボタンはリンクの外（secondaryAction）に置く。
 // 「観る」はそのサービスでこの作品を開くページ（scraper が Filmarks の配信一覧から取った URL がある作品だけ）
-function MovieRow({ movie, serviceName, onWatch, canWatch }) {
+function MovieRow({ movie, serviceName, onWatch, canWatch, index }) {
   const detail = movieDetail(movie)
   return (
     // ボタンを絶対配置（secondaryAction）にすると、その幅を見込んだ余白を決め打ちで取ることになり狭い画面で作品名が潰れるので、
@@ -161,6 +187,7 @@ function MovieRow({ movie, serviceName, onWatch, canWatch }) {
       disablePadding
       sx={{
         pr: 1.5,
+        ...(index < ROW_ENTER_COUNT && { animation: `${rowEnter} 300ms ease-out both`, animationDelay: `${index * ROW_ENTER_STEP_MS}ms` }),
         '&:hover, &:has(.Mui-focusVisible)': { bgcolor: 'action.hover' },
         '& .MuiListItemButton-root:hover, & .MuiListItemButton-root.Mui-focusVisible': { bgcolor: 'transparent' },
       }}
@@ -295,9 +322,10 @@ function ServiceGroup({ group, expanded, onToggle, isFirst, onWatch, canWatch })
       </AccordionSummary>
       <AccordionDetails sx={{ p: 0, pb: 1 }}>
         <List disablePadding>
-          {group.movies.map((movie) => (
+          {group.movies.map((movie, index) => (
             <MovieRow
               key={movie.movie_id}
+              index={index}
               movie={movie}
               serviceName={group.name}
               onWatch={(target) => onWatch(target, group)}
@@ -373,6 +401,8 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
   const [runtimeLimit, setRuntimeLimit] = useState(initialView.runtime)
   const [runtimeMenuAnchor, setRuntimeMenuAnchor] = useState(null)
   const [sortMenuAnchor, setSortMenuAnchor] = useState(null)
+  // スマホ幅では、サービス・種類・上映時間の絞り込みを 1 つのシートにまとめる
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   // 「見た」に記録しようとしている作品と、記録後の通知（元に戻す用の作品を持つ）
   const [watchTarget, setWatchTarget] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -519,6 +549,13 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
     setRuntimeMenuAnchor(null)
   }
 
+  // シートの中の選択。押している項目をもう一度押すと外れる
+  const toggleService = (name) => {
+    const next = name === serviceFilter ? null : name
+    setServiceFilter(next)
+    if (next) setExpandedName(next)
+  }
+
   const clearSearch = () => {
     setQuery('')
     setCollapsedInSearch(new Set())
@@ -536,6 +573,7 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
   const kindName = kindFilter === 'all' ? '' : kindOptions.find((option) => option.value === kindFilter)?.label
   const runtimeName = runtimeLimit == null ? '' : runtimeLabel(runtimeLimit)
   const filterNames = [serviceFilter, kindName, runtimeName].filter(Boolean)
+  const activeFilterCount = filterNames.length
   const announcement = searching
     ? `「${keyword}」に一致する作品 ${matchCount}件`
     : filterNames.length > 0
@@ -650,8 +688,35 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
               mb: 1.5,
             }}
           >
-            <FilterButton selected={!serviceFilter} aria-pressed={!serviceFilter} onClick={() => selectService(null)}>
+            {/* 広い画面: 絞り込みごとのボタン */}
+            <FilterButton
+              selected={!serviceFilter}
+              aria-pressed={!serviceFilter}
+              onClick={() => selectService(null)}
+              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
+            >
               すべて {uniqueCount}
+            </FilterButton>
+            {/* スマホ幅: すべて・絞り込み・並び替えの 3 つだけ */}
+            <FilterButton
+              selected={activeFilterCount === 0}
+              aria-pressed={activeFilterCount === 0}
+              onClick={() => {
+                setServiceFilter(null)
+                setKindFilter('all')
+                setRuntimeLimit(null)
+              }}
+              sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
+            >
+              すべて {uniqueCount}
+            </FilterButton>
+            <FilterButton
+              selected={activeFilterCount > 0}
+              aria-haspopup="dialog"
+              onClick={() => setFilterSheetOpen(true)}
+              sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
+            >
+              絞り込み{activeFilterCount > 0 ? ` ${activeFilterCount}` : ''}
             </FilterButton>
             <FilterButton
               selected={Boolean(serviceFilter)}
@@ -660,6 +725,7 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
               aria-controls={serviceMenuAnchor ? 'service-menu' : undefined}
               aria-expanded={serviceMenuAnchor ? 'true' : undefined}
               onClick={(event) => setServiceMenuAnchor(event.currentTarget)}
+              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
             >
               {serviceFilter ?? 'サービス別'}
             </FilterButton>
@@ -670,6 +736,7 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
               aria-controls={kindMenuAnchor ? 'kind-menu' : undefined}
               aria-expanded={kindMenuAnchor ? 'true' : undefined}
               onClick={(event) => setKindMenuAnchor(event.currentTarget)}
+              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
             >
               {kindFilter === 'all' ? '種類別' : kindName}
             </FilterButton>
@@ -680,6 +747,7 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
               aria-controls={runtimeMenuAnchor ? 'runtime-menu' : undefined}
               aria-expanded={runtimeMenuAnchor ? 'true' : undefined}
               onClick={(event) => setRuntimeMenuAnchor(event.currentTarget)}
+              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
             >
               {runtimeLimit == null ? '上映時間' : runtimeName}
             </FilterButton>
@@ -781,6 +849,66 @@ export default function WatchlistPage({ searchRef, records, watchlist }) {
               </MenuItem>
             ))}
           </Menu>
+
+          <Drawer
+            anchor="bottom"
+            open={filterSheetOpen}
+            onClose={() => setFilterSheetOpen(false)}
+            transitionDuration={300}
+            slotProps={{
+              paper: { role: 'dialog', 'aria-modal': 'true', 'aria-label': '絞り込み', sx: { borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: '85vh', px: 2, pt: 2, pb: 2 } },
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+              <Typography component="h2" sx={{ fontWeight: 700, fontSize: 16 }}>
+                絞り込み
+              </Typography>
+              <Button size="small" onClick={clearFilters} disabled={activeFilterCount === 0}>
+                解除
+              </Button>
+            </Box>
+            <Box sx={{ overflowY: 'auto', flexGrow: 1 }}>
+              <SheetSection label="サービス">
+                {allGroups.map((tab) => (
+                  <FilterButton
+                    key={tab.name}
+                    selected={tab.name === serviceFilter}
+                    aria-pressed={tab.name === serviceFilter}
+                    onClick={() => toggleService(tab.name)}
+                  >
+                    {tab.name} {tab.movies.length}
+                  </FilterButton>
+                ))}
+              </SheetSection>
+              <SheetSection label="種類">
+                {kindOptions.map((option) => (
+                  <FilterButton
+                    key={option.value}
+                    selected={option.value === kindFilter}
+                    aria-pressed={option.value === kindFilter}
+                    onClick={() => setKindFilter(option.value)}
+                  >
+                    {option.label} {option.count}
+                  </FilterButton>
+                ))}
+              </SheetSection>
+              <SheetSection label="上映時間">
+                {runtimeOptions.map((option) => (
+                  <FilterButton
+                    key={option.label}
+                    selected={option.value === runtimeLimit}
+                    aria-pressed={option.value === runtimeLimit}
+                    onClick={() => setRuntimeLimit(option.value)}
+                  >
+                    {option.label} {option.count}
+                  </FilterButton>
+                ))}
+              </SheetSection>
+            </Box>
+            <Button variant="contained" disableElevation fullWidth onClick={() => setFilterSheetOpen(false)} sx={{ mt: 1.5, minHeight: 44 }}>
+              {uniqueCount} 件を見る
+            </Button>
+          </Drawer>
 
           <Box component="p" aria-live="polite" sx={visuallyHidden}>
             {announcement}

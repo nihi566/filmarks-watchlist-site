@@ -205,13 +205,15 @@ export default function RecommendPage({ records, watchlist, llmSettings }) {
       {!llmSettings.model && (
         <Alert
           severity="info"
+          // 案内文を先に広く取り、「設定を開く」は入らなければ下の行へ回す（文が「設 / 定画面」で割れないように）
+          sx={{ '& .MuiAlert-message': { minWidth: 'min(16em, calc(100% - 40px))' } }}
           action={
             <Button color="inherit" size="small" href="#/settings">
               設定を開く
             </Button>
           }
         >
-          おすすめを使うには、設定画面でローカル LLM（Ollama など）の接続先とモデルを選んでください。
+          おすすめを使うには、<NoWrapParts parts={['設定画面']} />でローカル LLM（Ollama など）の接続先とモデルを選んでください。
         </Alert>
       )}
       {records.status === 'error' && (
